@@ -1,0 +1,30 @@
+groups:
+  - name: system_alerts
+    rules:
+      - alert: LowAvailableMemory
+        expr: node_memory_MemAvailable_bytes < 100 * 1024 * 1024
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Мало свободного пространства на диске"
+          description: "Осталось меньше 100Мб свободного пространства на диске"
+
+      - alert: HighUsedMemory
+        expr: (node_memory_MemTotal_bytes - node_memory_MemAvailable_bytes) > 1 * 1024 * 1024 * 1024
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Высокая загрузка ОЗУ"
+          description: "Используется более 1Гб оперативной памяти"
+
+
+      - alert: HighCPUUsage
+        expr: sum by (container_label_com_docker_swarm_service_name) ( rate(container_cpu_usage_seconds_total{container_label_com_docker_swarm_service_name=~"mystack_.*"}[1m])) * 100
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Высокая загрузка CPU"
+          description: "CPU загружен более чем на 15%"

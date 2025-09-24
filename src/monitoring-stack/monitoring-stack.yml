@@ -1,0 +1,139 @@
+services:
+  prometheus:
+    image: prom/prometheus:latest
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./prometheus.yml:/etc/prometheus/prometheus.yml  # 1. Наш конфиг (ОК)
+      - ./alert_rules.yml:/etc/prometheus/alert_rules.yml 
+      - /var/run/docker.sock:/var/run/docker.sock        # 2. Docker Socket <- ВАЖНО!
+      - prom_data:/prometheus
+    deploy:
+      mode: replicated
+      replicas: 1
+      placement:
+        constraints: [node.role == manager]
+    networks:
+      - API_swarm_net
+
+  alertmanager:
+    image: prom/alertmanager:latest
+    ports:
+      - "9093:9093"
+    volumes:
+      - alertmanager_data:/alertmanager
+      - ./alert_manager.yml:/etc/alertmanager/alert_manager.yml
+    networks:
+      - API_swarm_net    
+
+  node-exporter:
+    image: prom/node-exporter:latest
+    volumes:
+      - /proc:/host/proc:ro
+      - /sys:/host/sys:ro
+      - /:/rootfs:ro
+    command:
+      - '--path.procfs=/host/proc'
+      - '--path.sysfs=/host/sys'
+      - '--collector.filesystem.ignored-mount-points'
+      - '^/(sys|proc|dev|host|etc|rootfs/var/lib/docker/containers|rootfs/var/lib/docker/overlay2|rootfs/run/docker/netns|rootfs/var/lib/docker/aufs)($$|/)'
+    deploy:
+      mode: global  # Запускаем на ВСЕХ машинах автоматически
+      labels:
+        - "node-exporter=true"
+    ports:
+      - "9100:9100"
+    networks:
+      - API_swarm_net
+
+  blackbox-exporter:
+    image: prom/blackbox-exporter:latest
+    ports:
+      - "9115:9115"
+    deploy:
+      mode: replicated
+      replicas: 1     
+    networks:
+      - API_swarm_net 
+
+  cadvisor:
+    image: gcr.io/cadvisor/cadvisor:latest
+    volumes:
+      - /:/rootfs:ro
+      - /var/run:/var/run:rw
+      - /sys:/sys:ro
+      - /var/lib/docker/:/var/lib/docker:ro
+    ports:
+      - "8080:8080"  
+    deploy:
+      mode: global
+      labels:
+        - "cadvisor=true"       
+    networks:
+      - API_swarm_net          
+
+  loki:
+    image: grafana/loki:3.5.2
+    volumes:
+      - loki_data:/tmp/loki
+    ports:
+      - "3100:3100"
+      - "9096:9096"
+    command: -config.file=/etc/loki/local-config.yaml
+    deploy:
+      mode: replicated
+      replicas: 1
+      placement:
+        constraints:
+          - node.role == manager       
+    networks:
+      - API_swarm_net 
+
+  promtail:
+    image: grafana/promtail:latest
+    volumes:
+      # Даем доступ к Docker-сокету, чтобы видеть список контейнеров
+      - /var/run/docker.sock:/var/run/docker.sock
+      # Монтируем директорию, где Docker хранит логи на диске
+      - /var/lib/docker/containers:/var/lib/docker/containers:ro
+      # Монтируем наш конфиг-файл внутрь контейнера
+      - ./promtail.yml:/etc/promtail/config.yml
+    deploy:
+      mode: global
+    logging:
+      driver: "json-file"   
+    networks:
+      - API_swarm_net     
+
+  grafana:
+    image: grafana/grafana:latest
+    ports:
+      - "3000:3000" 
+    volumes:
+      # Монтируем том для хранения данных Grafana (дашборды, настройки)
+      - grafana_data:/var/lib/grafana
+    environment:
+      # Задаем логин и пароль для администратора по умолчанию
+      - GF_SECURITY_ADMIN_USER=admin
+      - GF_SECURITY_ADMIN_PASSWORD=admin
+    deploy:
+      mode: replicated
+      replicas: 1
+      placement:
+        constraints: [node.role == manager]   
+    networks:
+      - API_swarm_net 
+
+volumes:
+  prom_data:
+    driver: local
+  grafana_data:
+    driver: local
+  alertmanager_data:
+    driver: local
+  loki_data:
+    driver: local  
+
+networks:
+  API_swarm_net:
+    external: true   

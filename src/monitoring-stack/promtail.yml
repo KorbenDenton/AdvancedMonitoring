@@ -1,0 +1,40 @@
+server:
+  http_listen_port: 9080  # Promtail сам имеет небольшой веб-интерфейс для дебага
+  grpc_listen_port: 0
+
+positions:
+  filename: /tmp/positions.yaml # Здесь promtail запоминает, до какого места он уже прочитал логи
+
+clients:
+  - url: http://loki:3100/loki/api/v1/push # Адрес, куда отправлять логи (наш сервис Loki)
+
+scrape_configs:
+  - job_name: flog_scrape
+    docker_sd_configs:
+      # Сказать Promtail искать все запущенные Docker-контейнеры
+      - host: unix:///var/run/docker.sock
+        refresh_interval: 5s
+    # Правила для преобразования меток (это сердце Promtail)
+    relabel_configs:
+      # Берем метку имени контейнера от Docker
+      - source_labels: ['__meta_docker_container_name']
+        regex: '/(.*)' # Убираем лишний слэш в начале имени
+        target_label: 'container'
+      # Берем метку имени образа (image) от Docker
+      - source_labels: ['__meta_docker_container_image']
+        target_label: 'image'
+      # Берем метку имени сервиса в Swarm/Compose (очень полезно!)
+      - source_labels: ['__meta_docker_container_label_com_docker_swarm_service_name']
+        target_label: 'service'
+      # Берем ID контейнера
+      - source_labels: ['__meta_docker_container_id']
+        target_label: 'container_id'
+      # Берем имя ноды (хоста), на котором работает контейнер
+      - source_labels: ['__meta_docker_container_label_com_docker_swarm_node_id']
+        target_label: 'node_id'
+      # Финализируем цель - куда именно будем ходить за логами
+      - source_labels: ['__meta_docker_container_id']
+        regex: '(.+)'
+        target_label: '__path__'
+        # Шаблон пути к файлам логов Docker на диске
+        replacement: '/var/lib/docker/containers/$1*/$1-json.log'
